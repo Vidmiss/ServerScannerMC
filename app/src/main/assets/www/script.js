@@ -4,14 +4,14 @@ let devMode = false;
 
 function log(text) {
     const div = document.getElementById('log');
-    div.innerHTML += `<div>[${new Date().toLocaleTimeString()}] ${text}</div>`;
+    div.innerHTML += `<div>[${new Date().toLocaleTimeString()}] ${esc(text)}</div>`;
     div.scrollTop = div.scrollHeight;
 }
 
 function devLog(text) {
     if (!devMode) return;
     const div = document.getElementById('log');
-    div.innerHTML += `<div style="color:#00ff00; background:#000000; padding:2px 6px; margin:1px 0; font-family:monospace; font-size:13px; white-space:pre;">${text}</div>`;
+    div.innerHTML += `<div style="color:#00ff00; background:#000000; padding:2px 6px; margin:1px 0; font-family:monospace; font-size:13px; white-space:pre;">${esc(text)}</div>`;
     div.scrollTop = div.scrollHeight;
 }
 
@@ -198,7 +198,7 @@ function addFound(server) {
     if (typeof server.online === 'number' && server.online >= 0) summary += ' - ' + server.online + '/' + server.max + ' players';
     if (server.motd) summary += ' - "' + plainMotd(server.motd).slice(0, 60) + '"';
     if (server.status === 'open') summary += ' (port open, no Minecraft response)';
-    log("✅ FOUND: " + esc(summary));
+    log("✅ FOUND: " + summary);
 }
 
 function renderFoundServers(servers) {

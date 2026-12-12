@@ -1,0 +1,104 @@
+.TH MCSCAN 1 "December 2026" "mcscan 1.1.0" "User Commands"
+.SH NAME
+mcscan \- find Minecraft servers on a range of IPv4 addresses
+.SH SYNOPSIS
+.B mcscan scan
+.I TARGET
+.RB [ \-n
+.IR COUNT ]
+.RB [ \-p
+.IR PORT ]
+.RB [ \-c
+.IR N ]
+.RB [ \-t
+.IR SEC ]
+.RB [ \-\-show\-open ]
+.RB [ \-\-json ]
+.br
+.B mcscan resume
+.RB [ \-n
+.IR COUNT ]
+.br
+.B mcscan ping
+.IR HOST [: PORT ]...
+.br
+.B mcscan list
+.RB [ \-v ]
+.RB [ \-\-json ]
+.br
+.B mcscan clear
+.RB [ \-\-all ]
+.SH DESCRIPTION
+.B mcscan
+probes every address in a range for a Minecraft server using the Server List
+Ping protocol (the request the multiplayer menu sends), falling back to the
+pre-1.7 legacy ping. Each server found is printed with its latency, version,
+player count and MOTD, and saved to
+.IR $XDG_DATA_HOME/mcscan/servers.json .
+The point where a scan stopped is saved too, so
+.B mcscan resume
+carries on from there.
+.PP
+Only scan networks you own or have permission to scan.
+.SH COMMANDS
+.TP
+.BI scan " TARGET"
+TARGET is a start address (\fI1.2.3.4\fR or \fI1.2.3.4:25566\fR) or a CIDR
+block (\fI1.2.3.0/24\fR). Without \fB\-n\fR, a CIDR block is scanned whole and
+a start address scans 256 addresses.
+.TP
+.B resume
+Continue after the last address the previous scan finished (default 10000 addresses).
+.TP
+.BI ping " HOST[:PORT]..."
+Query servers and print everything they report. \fB\-\-raw\fR prints the raw
+status JSON, \fB\-s\fR saves the result.
+.TP
+.B list
+Show saved servers; \fB\-v\fR for full details, \fB\-\-online\-only\fR to hide open-port-only entries.
+.TP
+.B clear
+Delete saved servers; \fB\-\-all\fR also resets the resume point.
+.SH OPTIONS
+.TP
+.BR \-p ", " \-\-port " PORT"
+Port to probe (default 25565).
+.TP
+.BR \-c ", " \-\-concurrency " N"
+Addresses probed at the same time (default 256).
+.TP
+.BR \-t ", " \-\-timeout " SEC"
+Connect timeout (default 1).
+.TP
+.BI \-\-read\-timeout " SEC"
+How long to wait for the status reply (default 3).
+.TP
+.B \-\-show\-open
+Also report open ports that do not answer as Minecraft.
+.TP
+.B \-\-no\-rdns
+Skip the reverse DNS lookup of found servers.
+.TP
+.B \-\-json
+Print one JSON object per server.
+.TP
+.BR \-q ", " \-\-quiet
+Print only found servers, no progress.
+.TP
+.B \-\-no\-color
+Disable colors (also disabled by \fBNO_COLOR\fR or when output is not a terminal).
+.SH EXAMPLES
+.nf
+mcscan scan 192.168.1.0/24
+mcscan scan 203.0.113.0 \-n 65536 \-c 512
+mcscan resume \-n 50000
+mcscan ping play.example.org \-\-raw
+mcscan list \-v
+.fi
+.SH FILES
+.TP
+.I $XDG_DATA_HOME/mcscan/servers.json
+Saved servers (default \fI~/.local/share/mcscan\fR).
+.TP
+.I $XDG_DATA_HOME/mcscan/state.json
+Resume point.

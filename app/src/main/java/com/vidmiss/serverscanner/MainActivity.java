@@ -7,6 +7,12 @@ import android.content.SharedPreferences;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+
 public class MainActivity extends AppCompatActivity {
     private WebView webView;
     private volatile boolean isScanning = false;
@@ -34,6 +40,29 @@ public class MainActivity extends AppCompatActivity {
         webView.loadUrl("file:///android_asset/www/index.html");
     }
 
+    private static final int THREADS = 64;
+    private static final int CONNECT_TIMEOUT_MS = 800;
+
+    private void js(String code) {
+        runOnUiThread(() -> webView.evaluateJavascript(code, null));
+    }
+
+    static long ipToLong(String ip) {
+        String[] o = ip.trim().split("\\.");
+        if (o.length != 4) throw new IllegalArgumentException("not an IPv4 address: " + ip);
+        long v = 0;
+        for (String part : o) {
+            int b = Integer.parseInt(part.trim());
+            if (b < 0 || b > 255) throw new IllegalArgumentException("bad octet: " + part);
+            v = (v << 8) | b;
+        }
+        return v;
+    }
+
+    static String longToIp(long v) {
+        return ((v >> 24) & 255) + "." + ((v >> 16) & 255) + "." + ((v >> 8) & 255) + "." + (v & 255);
+    }
+
     /** JSON is a valid JS literal except for raw U+2028/2029, so escape those. */
     private static String toJsLiteral(JSONObject o) {
         return o.toString().replace("\u2028", "\\u2028").replace("\u2029", "\\u2029");
@@ -58,81 +87,67 @@ public class MainActivity extends AppCompatActivity {
         @JavascriptInterface
         public void startScan(String startIp, int count) {
             if (isScanning) return;
+
+            final long startAddr;
+            final int port;
+            try {
+                String[] parts = startIp.trim().split(":");
+                startAddr = ipToLong(parts[0]);
+                port = parts.length > 1 ? Integer.parseInt(parts[1].trim()) : 25565;
+                if (port < 1 || port > 65535) throw new IllegalArgumentException("bad port");
+            } catch (Exception e) {
+                js("log(" + JSONObject.quote("Invalid start address: " + startIp + " (use e.g. 1.2.3.4:25565)") + ");");
+                js("scanCompleted();");
+                return;
+            }
+            // Never run past 255.255.255.255
+            final int total = (int) Math.max(0, Math.min((long) count, 0xFFFFFFFFL - startAddr + 1));
+
             isScanning = true;
-
             prefs.edit().putString("lastIp", startIp).apply();
-
-            runOnUiThread(() -> {
-                webView.evaluateJavascript("log('Scan started with " + count + " IPs from " + startIp + "');", null);
-                webView.evaluateJavascript("document.getElementById('status').textContent = 'Scanning...';", null);
-            });
+            js("document.getElementById('status').textContent = 'Scanning...';");
 
             new Thread(() -> {
-                int checked = 0;
+                ExecutorService pool = Executors.newFixedThreadPool(THREADS);
+                Semaphore slots = new Semaphore(THREADS);
+                AtomicInteger done = new AtomicInteger();
+                AtomicInteger found = new AtomicInteger();
+                int dispatched = 0;
 
                 try {
-                    String[] parts = startIp.split(":");
-                    String ipStr = parts[0];
-                    int port = parts.length > 1 ? Integer.parseInt(parts[1]) : 25565;
-
-                    String[] octets = ipStr.split("\\.");
-                    int base = Integer.parseInt(octets[3]);
-
-                    for (int i = 0; i < count && isScanning; i++) {
-                        int lastOctet = (base + i) % 256;
-                        String testIp = octets[0] + "." + octets[1] + "." + octets[2] + "." + lastOctet + ":" + port;
-                        checked++;
-
-                        final String currentIp = testIp;
-                        runOnUiThread(() -> webView.evaluateJavascript("devLog('Checking → " + currentIp + "');", null));
-
-                        if (checked % 300 == 0) {
-                            final int current = checked;
-                            runOnUiThread(() -> webView.evaluateJavascript("log('Progress: " + current + " IPs checked...');", null));
-                        }
-
-                        final String hostOnly = testIp.split(":")[0];
-                        final int finalPort = port;
-                        JSONObject info = MinecraftPinger.query(hostOnly, finalPort, 600);
-
-                        if (info != null) {
-                            saveServer(info);
-                            final String json = toJsLiteral(info);
-                            runOnUiThread(() -> webView.evaluateJavascript("addFound(" + json + ");", null));
-                        }
-
-                        Thread.sleep(8);
+                    for (; dispatched < total && isScanning; dispatched++) {
+                        slots.acquire();
+                        final String host = longToIp(startAddr + dispatched);
+                        js("devLog(" + JSONObject.quote("Checking \u2192 " + host + ":" + port) + ");");
+                        pool.execute(() -> {
+                            try {
+                                JSONObject info = MinecraftPinger.query(host, port, CONNECT_TIMEOUT_MS);
+                                if (info != null) {
+                                    found.incrementAndGet();
+                                    saveServer(info);
+                                    js("addFound(" + toJsLiteral(info) + ");");
+                                }
+                            } finally {
+                                int n = done.incrementAndGet();
+                                if (n % 500 == 0) js("log('Progress: " + n + " IPs checked...');");
+                                slots.release();
+                            }
+                        });
                     }
-
-                    String nextIp = calculateNextIp(startIp, checked);
-                    prefs.edit().putString("lastIp", nextIp).apply();
-
-                    final int finalChecked = checked;
-                    runOnUiThread(() -> {
-                        webView.evaluateJavascript("scanCompleted();", null);
-                        webView.evaluateJavascript("log('✅ Scan completed. Checked " + finalChecked + " IPs.');", null);
-                    });
-
-                } catch (Exception e) {
-                    runOnUiThread(() -> webView.evaluateJavascript("log('Error: " + e.getMessage() + "');", null));
+                    pool.shutdown();
+                    pool.awaitTermination(1, TimeUnit.MINUTES);
+                } catch (InterruptedException ignored) {
+                    pool.shutdownNow();
                 } finally {
+                    String nextIp = longToIp(Math.min(startAddr + dispatched, 0xFFFFFFFFL)) + ":" + port;
+                    prefs.edit().putString("lastIp", nextIp).apply();
+                    final int checked = done.get();
+                    js("scanCompleted();");
+                    js("log(" + JSONObject.quote("\u2705 Scan finished. Checked " + checked + " IPs, found "
+                            + found.get() + ". Next start: " + nextIp) + ");");
                     isScanning = false;
                 }
             }).start();
-        }
-
-        private String calculateNextIp(String startIp, int checked) {
-            try {
-                String[] parts = startIp.split(":");
-                String ipStr = parts[0];
-                int port = parts.length > 1 ? Integer.parseInt(parts[1]) : 25565;
-                String[] octets = ipStr.split("\\.");
-                int base = Integer.parseInt(octets[3]);
-                int nextOctet = (base + checked) % 256;
-                return octets[0] + "." + octets[1] + "." + octets[2] + "." + nextOctet + ":" + port;
-            } catch (Exception e) {
-                return startIp;
-            }
         }
 
         @JavascriptInterface
@@ -149,16 +164,14 @@ public class MainActivity extends AppCompatActivity {
         @JavascriptInterface
         public void stopScan() {
             isScanning = false;
-            runOnUiThread(() -> webView.evaluateJavascript("log('Scan stopped by user');", null));
+            js("log('Stopping scan...');");
         }
 
         @JavascriptInterface
         public void continueFromLast() {
             String lastIp = prefs.getString("lastIp", "0.0.0.0:25565");
-            runOnUiThread(() -> {
-                webView.evaluateJavascript("log('Continuing from last saved: " + lastIp + "');", null);
-                webView.evaluateJavascript("devLog('RESUMING FROM: " + lastIp + "');", null);
-            });
+            js("log(" + JSONObject.quote("Continuing from last saved: " + lastIp) + ");");
+            js("devLog(" + JSONObject.quote("RESUMING FROM: " + lastIp) + ");");
             startScan(lastIp, 10000);
         }
     }

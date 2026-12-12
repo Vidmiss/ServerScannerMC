@@ -1,0 +1,35 @@
+# Maintainer: Vidmiss (https://github.com/Vidmiss)
+pkgname=mcscan-git
+pkgver=1.1.0.r0.g0000000
+pkgrel=1
+pkgdesc="Terminal Minecraft server scanner: finds servers on an IPv4 range and shows their MOTD, version and players"
+arch=('any')
+url="https://github.com/Vidmiss/ServerScannerMC"
+license=('MIT')
+depends=('python')
+makedepends=('git')
+provides=('mcscan')
+conflicts=('mcscan')
+source=("${pkgname}::git+${url}.git")
+sha256sums=('SKIP')
+
+pkgver() {
+  cd "${pkgname}"
+  local ver
+  ver=$(sed -n 's/^__version__ = "\(.*\)"/\1/p' cli/mcscan.py)
+  printf '%s.r%s.g%s' "${ver}" "$(git rev-list --count HEAD)" "$(git rev-parse --short=7 HEAD)"
+}
+
+check() {
+  cd "${pkgname}"
+  python -m py_compile cli/mcscan.py
+  python cli/mcscan.py --version
+}
+
+package() {
+  cd "${pkgname}"
+  install -Dm755 cli/mcscan.py "${pkgdir}/usr/bin/mcscan"
+  install -Dm644 cli/mcscan.1 "${pkgdir}/usr/share/man/man1/mcscan.1"
+  install -Dm644 cli/README.md "${pkgdir}/usr/share/doc/${pkgname}/README.md"
+  install -Dm644 LICENSE "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
+}
