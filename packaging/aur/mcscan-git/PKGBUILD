@@ -1,6 +1,6 @@
 # Maintainer: Vidmiss (https://github.com/Vidmiss)
 pkgname=mcscan-git
-pkgver=1.1.0.r0.g0000000
+pkgver=1.1.0.r51.g886f4f1
 pkgrel=1
 pkgdesc="Terminal Minecraft server scanner: finds servers on an IPv4 range and shows their MOTD, version and players"
 arch=('any')

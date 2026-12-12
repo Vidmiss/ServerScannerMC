@@ -1,0 +1,15 @@
+pkgbase = mcscan-git
+	pkgdesc = Terminal Minecraft server scanner: finds servers on an IPv4 range and shows their MOTD, version and players
+	pkgver = 1.1.0.r51.g886f4f1
+	pkgrel = 1
+	url = https://github.com/Vidmiss/ServerScannerMC
+	arch = any
+	license = MIT
+	makedepends = git
+	depends = python
+	provides = mcscan
+	conflicts = mcscan
+	source = mcscan-git::git+https://github.com/Vidmiss/ServerScannerMC.git
+	sha256sums = SKIP
+
+pkgname = mcscan-git
